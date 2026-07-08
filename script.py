@@ -2,6 +2,7 @@ import os
 import io
 import json
 import pickle
+from datetime import datetime, timezone
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaIoBaseDownload
@@ -92,36 +93,59 @@ def download_file(drive_service, file_id, file_name, local_folder_path, mime_typ
         print(f"Failed to download {file_name}. Error: {str(e)}")
 
 
-def download_files_in_folder(drive_service, folder_id, local_folder_path, shared_drive_id):
+def download_files_in_folder(drive_service, folder_id, local_folder_path, shared_drive_id, min_date=None):
     query = f"'{folder_id}' in parents and trashed=false"
-    results = drive_service.files().list(
-        q=query,
-        spaces='drive',
-        corpora='drive',
-        driveId=shared_drive_id,
-        includeItemsFromAllDrives=True,
-        supportsAllDrives=True,
-        fields="nextPageToken, files(id, name, mimeType)"
-    ).execute()
+    page_token = None
+    while True:
+        results = drive_service.files().list(
+            q=query,
+            spaces='drive',
+            corpora='drive',
+            driveId=shared_drive_id,
+            includeItemsFromAllDrives=True,
+            supportsAllDrives=True,
+            fields="nextPageToken, files(id, name, mimeType, modifiedTime)",
+            pageToken=page_token
+        ).execute()
 
-    items = results.get('files', [])
-    for item in items:
-        file_id = item['id']
-        file_name = item['name']
-        mime_type = item['mimeType']
-        if mime_type == 'application/vnd.google-apps.folder':
-            new_folder_path = os.path.join(local_folder_path, sanitize_filename(file_name))
-            if not os.path.exists(new_folder_path):
-                os.makedirs(new_folder_path)
-            download_files_in_folder(drive_service, file_id, new_folder_path, shared_drive_id)
-        else:
-            download_file(drive_service, file_id, file_name, local_folder_path, mime_type)
+        items = results.get('files', [])
+        for item in items:
+            file_id = item['id']
+            file_name = item['name']
+            mime_type = item['mimeType']
+            if mime_type == 'application/vnd.google-apps.folder':
+                new_folder_path = os.path.join(local_folder_path, sanitize_filename(file_name))
+                if not os.path.exists(new_folder_path):
+                    os.makedirs(new_folder_path)
+                download_files_in_folder(drive_service, file_id, new_folder_path, shared_drive_id, min_date)
+            else:
+                # Skip files last modified before the minimum date, if one was provided
+                if min_date is not None:
+                    modified_time = item.get('modifiedTime')
+                    if modified_time is not None:
+                        modified_dt = datetime.fromisoformat(modified_time.replace('Z', '+00:00'))
+                        if modified_dt < min_date:
+                            print(f"Skipping (modified {modified_dt.date()} < {min_date.date()}): {file_name}")
+                            continue
+                download_file(drive_service, file_id, file_name, local_folder_path, mime_type)
 
-def download_shared_drive_files(shared_drive_id):
+        page_token = results.get('nextPageToken')
+        if not page_token:
+            break
+
+def download_shared_drive_files(shared_drive_id, min_date=None):
     creds = Credentials.from_authorized_user_info(info=get_google_auth_user_info())
     drive_service = build('drive', 'v3', credentials=creds)
-    download_files_in_folder(drive_service, shared_drive_id, local_path, shared_drive_id)
+    download_files_in_folder(drive_service, shared_drive_id, local_path, shared_drive_id, min_date)
 
 if __name__ == "__main__":
     shared_drive_id = input("Enter your Shared Drive ID: ")
-    download_shared_drive_files(shared_drive_id)
+    min_date_input = input("Enter minimum last-modified date to download (yyyy-mm-dd), or leave blank for all files: ").strip()
+    min_date = None
+    if min_date_input:
+        try:
+            min_date = datetime.strptime(min_date_input, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        except ValueError:
+            print("Invalid date format. Expected yyyy-mm-dd. Exiting.")
+            raise SystemExit(1)
+    download_shared_drive_files(shared_drive_id, min_date)
