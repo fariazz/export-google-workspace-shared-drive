@@ -1,3 +1,5 @@
+
+
 # Disclaimer
 
 This software is provided under the MIT License. It is provided "AS IS", without warranty of any kind, express or implied, including but not limited to the warranties of merchantability, fitness for a particular purpose, and noninfringement. In no event shall the authors or copyright holders be liable for any claim, damages, or other liability, whether in an action of contract, tort, or otherwise, arising from, out of, or in connection with the software or the use or other dealings in the software.
@@ -28,7 +30,7 @@ This script allows you to export all files from a Google Workspace Shared Drive 
 
 1. In the Google Cloud Console, go to **API & Services > Credentials**.
 2. Click on **Create Credentials** and select **OAuth 2.0 Client ID** (select User not Application if prompted).
-3. When asked about scopes, add **https://www.googleapis.com/auth/drive.readonly**
+3. When asked about scopes, add **https://www.googleapis.com/auth/drive**
 4. Set the application type to **Desktop app**.
 5. Download the `client_secret.json` file and save it in the same directory as the script.
 
